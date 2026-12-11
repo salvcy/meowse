@@ -188,6 +188,11 @@ final class PointerTests: XCTestCase {
                         0x00, 0x01, 0x00, 0x00, 0x00, 0x09])
     }
 
+    func testTablesThatArentFiniteDontStopMeowse() {
+        let tables = [PointerCurves.Table(acceleration: .nan, points: [PointerCurves.Point(.infinity, -.infinity), PointerCurves.Point(1e300, 1)])]
+        XCTAssertEqual(PointerCurves.tables(from: PointerCurves.data(tables))?.first?.points.map(\.x), [0, Double(Int32.max) / 65536])
+    }
+
     func testTheMiddleDotMakesTheMacsCurveFasterOrSlower() {
         let mac = PointerInfo(acceleration: 1, linear: false, curves: nil)
         var s = Settings()
@@ -270,6 +275,13 @@ final class ShortcutTests: XCTestCase {
         s.excludedApps = [ExcludedApp(bundleID: "a.b", name: "B", path: "/Applications/B.app")]
         XCTAssertEqual(EngineConfig(s).excludedPaths, ["/Applications/B.app/"])
         XCTAssertEqual(EngineConfig(s, excludedPaths: ["/Users/x/Applications/B.app/"]).excludedPaths, ["/Users/x/Applications/B.app/"])
+    }
+
+    func testAPathThatWouldMatchEveryAppIsDropped() {
+        var s = Settings()
+        s.excludedApps = ["", "B.app", "/", "//", "/Applications/C.app"].map { ExcludedApp(bundleID: $0, name: "", path: $0) }
+        XCTAssertEqual(EngineConfig(s).excludedPaths, ["/Applications/C.app/"])
+        XCTAssertEqual(EngineConfig(s, excludedPaths: ["/", "/Applications/C.app"]).excludedPaths, ["/Applications/C.app/"])
     }
 
     func testHandEditedListsAreCleanedUp() throws {

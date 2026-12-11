@@ -336,7 +336,12 @@ public struct PointerCurves: Codable, Equatable, Sendable {
     public static func data(_ tables: [Table]) -> Data {
         var bytes: [UInt8] = [0x00, 0x00, 0x80, 0x00, 0x40, 0x32, 0x30, 0x30]  // scale 0.5, signature "@200"
         func int(_ v: Int, _ size: Int) { for shift in stride(from: (size - 1) * 8, through: 0, by: -8) { bytes.append(UInt8(truncatingIfNeeded: v >> shift)) } }
-        func fixed(_ v: Double) { int(Int(Int32(clamping: Int((v * 65536).rounded()))), 4) }
+        // Int() traps on a value that isn't finite, which a table scaled from
+        // hand-edited settings could hold.
+        func fixed(_ v: Double) {
+            let scaled = (v * 65536).rounded()
+            int(scaled.isFinite ? Int(max(-2147483648, min(2147483647, scaled))) : 0, 4)
+        }
         int(tables.count, 2)
         for t in tables {
             fixed(t.acceleration)

@@ -55,10 +55,20 @@ final class PointerControl {
     /// Applies the settings, or the Mac's own when they have none.
     func update(_ settings: Settings) {
         let customized = settings.pointerCustomized
-        guard customized || !applied.isEmpty, let c = connection() else { return }
+        externalOnly = settings.pointerExternalOnly
+        guard customized || !applied.isEmpty else {
+            // No mouse has Meowse's settings, so there's nothing to give
+            // back. Settings asked for while no mouse was connected still
+            // have to go, or the next mouse to connect would get them.
+            wanted = nil
+            watchDevices(false)
+            client = nil
+            isActive = false
+            return
+        }
+        guard let c = connection() else { return }
         let mac = Self.macSettings(c)
         wanted = customized ? Pointer.override(settings, mac: mac) : nil
-        externalOnly = settings.pointerExternalOnly
         sync(c, mac)
         if wanted != nil {
             client = c

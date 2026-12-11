@@ -280,7 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static func paths(of apps: [ExcludedApp]) -> [String] {
         var paths: [String] = []
         for app in apps {
-            for url in [NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID), URL(fileURLWithPath: app.path)] {
+            // An empty or relative stored path would resolve against the working directory.
+            let stored = app.path.hasPrefix("/") ? URL(fileURLWithPath: app.path) : nil
+            for url in [NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID), stored] {
                 if let path = url?.resolvingSymlinksInPath().path, !paths.contains(path) { paths.append(path) }
             }
         }

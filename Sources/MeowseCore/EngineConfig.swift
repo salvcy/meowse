@@ -46,7 +46,11 @@ public struct EngineConfig: Equatable, Sendable {
         unsmoothedKey = s.unsmoothedKey
         fasterFactor = max(1, s.fasterFactor)
         stopOnClick = s.stopOnClick
-        self.excludedPaths = (excludedPaths ?? s.excludedApps.map(\.path)).map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+        // Only absolute paths below the root: a path that's empty, relative or
+        // "/" would be a prefix of every app, which would leave all of them alone.
+        self.excludedPaths = (excludedPaths ?? s.excludedApps.map(\.path))
+            .filter { $0.hasPrefix("/") && $0.contains(where: { $0 != "/" }) }
+            .map { $0.hasSuffix("/") ? $0 : $0 + "/" }
         var buttons: [Int: KeyCombo] = [:]
         var left: KeyCombo?, right: KeyCombo?
         for shortcut in s.buttonShortcuts where s.buttonShortcutsOn {
