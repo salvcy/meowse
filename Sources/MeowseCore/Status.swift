@@ -41,6 +41,9 @@ public enum ScrollingPause: Equatable, Sendable {
 /// enhancements may be enabled at all.
 public struct MenuBarStatus: Equatable, Sendable {
     public let wheel: Bool
+    /// A trackpad is scrolling, which it does smoothly on its own: the icon
+    /// becomes a trackpad, at full strength.
+    public let trackpad: Bool
     public let shortcuts: Bool
     public let pointer: Bool
     public let dimmed: Bool
@@ -51,10 +54,11 @@ public struct MenuBarStatus: Equatable, Sendable {
         let running = trusted && engine == .active
         let scrollingConfigured = configuration.smooth || configuration.reverseVertical || configuration.reverseHorizontal
         wheel = running && scrollingConfigured && pause == nil
+        trackpad = running && scrollingConfigured && pause == .idle(.trackpad)
         shortcuts = running && (!configuration.buttonKeys.isEmpty
             || configuration.wheelLeftKeys != nil || configuration.wheelRightKeys != nil)
         pointer = pointerActive
-        dimmed = !wheel && !shortcuts && !pointer && !awake && !wiggling
+        dimmed = !wheel && !trackpad && !shortcuts && !pointer && !awake && !wiggling
 
         if let pause {
             scrollingLabel = pause.label

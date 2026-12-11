@@ -26,9 +26,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     var pointerActive = false { didSet { if pointerActive != oldValue { updateIcon() } } }
 
     /// What the icon draws now; nil while it's hidden.
-    private var shown: Look?
+    private var shown: MenuBarLook?
     private var eyesOpen = false
-    /// Bumped to cancel a blink in progress.
+    /// Bumped to cancel the frames of a change still to come.
     private var blink = 0
     private var updates: AnyCancellable?
 
@@ -99,53 +99,32 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// The wheel shows only while scrolling is handled; the menu gives the
     /// reason when it isn't. Gray means Meowse is doing nothing at all: no
     /// scrolling, mouse shortcuts, applied pointer settings, Keep Awake or Wiggle Cursor.
+    /// While a trackpad scrolls, the mouse becomes a trackpad with a paw on
+    /// it, and Keep Awake shows the cat's face there instead of eyes.
     /// Changes fade, and the eyes blink open or shut, unless Reduce Motion is on.
     func updateIcon() {
         guard let button = statusItem?.button else { return }
         let activity = self.activity
         let dimmed = activity.dimmed
-        var look = Look(eyes: awake.isAwake ? .open : .none, wiggling: awake.isWiggling,
-                        update: updater.availableVersion != nil, wheel: activity.wheel)
-        // Without the wheel above them, the eyes sit higher in the face. They
-        // keep that height while they blink shut, too.
-        if !activity.wheel { look.eyeLift = Look.liftedEyes }
+        let look = MenuBarLook(activity, awake: awake.isAwake, wiggling: awake.isWiggling,
+                               update: updater.availableVersion != nil)
         describe(button, activity: activity)
 
         let animate = shown != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let blinking = animate && awake.isAwake != eyesOpen
+        let change = MenuBarTransition(from: shown, to: look, eyesWereOpen: eyesOpen, animate: animate)
         eyesOpen = awake.isAwake
         blink += 1
-        let from = shown?.eyes == .open ? shown?.eyeLift : nil
-        if !blinking, animate, look.eyes == .open, let from, from != look.eyeLift {
-            // The eyes slide to their new height over four frames.
-            let id = blink
-            for i in 1...4 {
-                var frame = look
-                let t = Double(i) / 4
-                frame.eyeLift = from + (look.eyeLift - from) * t * t * (3 - 2 * t)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.035 * Double(i - 1)) { [weak self] in
-                    guard let self, self.blink == id else { return }
-                    self.show(frame, dimmed: dimmed, fade: false)
-                }
-            }
-            return
-        }
-        guard blinking else { return show(look, dimmed: dimmed, fade: animate) }
-
-        // Opening, the eyes pass through closed and half open; closing, the reverse.
+        guard change.frames.count > 1 else { return show(look, dimmed: dimmed, fade: change.fade) }
         let id = blink
-        let steps: [Look.Eyes] = eyesOpen ? [.closed, .half, .open] : [.half, .closed, .none]
-        for (i, eyes) in steps.enumerated() {
-            var frame = look
-            frame.eyes = eyes
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07 * Double(i)) { [weak self] in
+        for frame in change.frames {
+            DispatchQueue.main.asyncAfter(deadline: .now() + frame.delay) { [weak self] in
                 guard let self, self.blink == id else { return }
-                self.show(frame, dimmed: dimmed, fade: false)
+                self.show(frame.look, dimmed: dimmed, fade: false)
             }
         }
     }
 
-    private func show(_ look: Look, dimmed: Bool, fade: Bool) {
+    private func show(_ look: MenuBarLook, dimmed: Bool, fade: Bool) {
         guard let button = statusItem?.button, look != shown || button.appearsDisabled != dimmed else { return }
         if fade, let layer = button.layer {
             let transition = CATransition()
@@ -155,7 +134,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
         // Drawn each time rather than kept: it changes rarely, and each kept
         // look would hold its own bitmap.
-        button.image = Self.makeIcon(look)
+        button.image = MenuBarIcon.image(look)
         button.appearsDisabled = dimmed
         shown = look
     }
@@ -450,93 +429,4 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     // MARK: - Actions
 
     @objc private func settingsClicked() { openSettings() }
-
-    // MARK: - Icon
-
-    /// The eyes open while Keep Awake is on, motion lines show Wiggle, a
-    /// dot means an update is waiting, and the wheel shows scrolling is on.
-    private struct Look: Equatable {
-        enum Eyes { case none, closed, half, open }
-        var eyes = Eyes.none
-        var wiggling = false
-        var update = false
-        var wheel = true
-        /// How far the eyes sit above their place under the wheel, in the
-        /// outline's 24-unit grid.
-        var eyeLift = 0.0
-        static let liftedEyes = 1.7
-    }
-
-    /// A mouse with cat ears, from the website's 24-unit outline scaled to the
-    /// 16 pt height of a menu bar symbol. Every look has the same size, so the
-    /// glyph stays put as they change.
-    private static func makeIcon(_ look: Look) -> NSImage {
-        @discardableResult func fit(_ path: NSBezierPath) -> NSBezierPath {
-            path.transform(using: AffineTransform(scale: 0.8))
-            path.transform(using: AffineTransform(translationByX: 0.4, byY: -0.2))
-            return path
-        }
-        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: true) { _ in
-            NSColor.black.set()
-            let glyph = NSBezierPath(roundedRect: NSRect(x: 6.5, y: 4.5, width: 11, height: 16), xRadius: 5.5, yRadius: 5.5)
-            for ear in [[(8.5, 5.5), (7.0, 2.5), (10.0, 4.5)], [(15.5, 5.5), (17.0, 2.5), (14.0, 4.5)]] {
-                glyph.move(to: NSPoint(x: ear[0].0, y: ear[0].1))
-                glyph.line(to: NSPoint(x: ear[1].0, y: ear[1].1))
-                glyph.line(to: NSPoint(x: ear[2].0, y: ear[2].1))
-            }
-            // The wheel: shorter with eyes, to leave them room.
-            if look.wheel {
-                glyph.move(to: NSPoint(x: 12, y: 4.5))
-                glyph.line(to: NSPoint(x: 12, y: look.eyes == .none ? 9.5 : 8))
-            }
-            fit(glyph)
-            glyph.lineWidth = 1.6 * 0.8
-            glyph.lineCapStyle = .round
-            glyph.lineJoinStyle = .round
-            glyph.stroke()
-
-            for x in [9.75, 14.25] {
-                switch look.eyes {
-                case .none:
-                    break
-                case .open:
-                    fit(NSBezierPath(ovalIn: NSRect(x: x - 1, y: 12 - look.eyeLift, width: 2, height: 2))).fill()
-                case .half:
-                    fit(NSBezierPath(ovalIn: NSRect(x: x - 1, y: 12.55 - look.eyeLift, width: 2, height: 0.9))).fill()
-                case .closed:
-                    let lid = NSBezierPath(), y = 12.8 - look.eyeLift
-                    lid.move(to: NSPoint(x: x - 1.25, y: y))
-                    lid.curve(to: NSPoint(x: x + 1.25, y: y),
-                              controlPoint1: NSPoint(x: x - 0.6, y: y + 1), controlPoint2: NSPoint(x: x + 0.6, y: y + 1))
-                    fit(lid)
-                    lid.lineWidth = 0.95
-                    lid.lineCapStyle = .round
-                    lid.stroke()
-                }
-            }
-            if look.wiggling {
-                // Speed lines trailing the mouse, longest in the middle.
-                for (y, length) in [(7.0, 2.6), (10.0, 3.4), (13.0, 2.6)] {
-                    let line = NSBezierPath()
-                    line.move(to: NSPoint(x: 1.2, y: y))
-                    line.line(to: NSPoint(x: 1.2 + length, y: y))
-                    line.lineWidth = 1.1
-                    line.lineCapStyle = .round
-                    line.stroke()
-                }
-            }
-            if look.update {
-                let dot = NSRect(x: 15.4, y: 0.4, width: 4.4, height: 4.4)
-                // Clear a ring around the dot so it stands apart from the ear.
-                NSGraphicsContext.current?.compositingOperation = .clear
-                NSBezierPath(ovalIn: dot.insetBy(dx: -1.1, dy: -1.1)).fill()
-                NSGraphicsContext.current?.compositingOperation = .sourceOver
-                NSBezierPath(ovalIn: dot).fill()
-            }
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = "Meowse"
-        return image
-    }
 }
