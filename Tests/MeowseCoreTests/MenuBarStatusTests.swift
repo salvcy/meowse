@@ -104,12 +104,29 @@ final class MenuBarStatusTests: XCTestCase {
         for touch in [TouchKind.trackpad, .magicMouse] {
             let idle = status(scrollingOnly, device: .touch, touch: touch)
             XCTAssertFalse(idle.wheel)
-            XCTAssertTrue(idle.dimmed)
+            // A trackpad shows as one, at full strength; a Magic Mouse is a
+            // mouse without its wheel, gray when nothing else is on.
+            XCTAssertEqual(idle.trackpad, touch == .trackpad)
+            XCTAssertEqual(idle.dimmed, touch == .magicMouse)
             XCTAssertEqual(idle.scrollingLabel, "Idle (\(touch.name))")
             XCTAssertFalse(status(scrollingOnly, device: .touch, touch: touch, awake: true).dimmed)
             XCTAssertFalse(status(scrollingOnly, device: .touch, touch: touch, wiggling: true).dimmed)
             XCTAssertFalse(status(Settings(), device: .touch, touch: touch).dimmed)
         }
+    }
+
+    func testTrackpadShowsOnlyWhileItsScrollingIsHandled() {
+        var paused = scrollingOnly
+        paused.enabled = false
+        XCTAssertFalse(status(paused, device: .touch, touch: .trackpad).trackpad)
+        XCTAssertFalse(status(scrollingOnly, trusted: false, device: .touch, touch: .trackpad).trackpad)
+        XCTAssertFalse(status(scrollingOnly, device: .touch, touch: nil).trackpad)
+        XCTAssertFalse(status(scrollingOnly, device: .wheel).trackpad)
+        var nothing = scrollingOnly
+        nothing.smooth = false
+        nothing.reverseVertical = false
+        nothing.reverseHorizontal = false
+        XCTAssertFalse(status(nothing, device: .touch, touch: .trackpad).trackpad)
     }
 
     func testRequestedShortcutsDoNotKeepTheIconActiveWithoutAWorkingTap() {
